@@ -1,0 +1,4 @@
+.env
+node_modules/
+.postman/
+postman/collections/Performance Test Sample Collection/.request.yaml
