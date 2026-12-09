@@ -50,7 +50,7 @@ const getAuthenticatedUser = async (req, res) => {
   }
 
   try {
-    const user = await User.findById(payload.id).select("role status");
+    const user = await User.findById(payload.id);
     if (!user || !user.status) {
       res.status(401).json({
         success: false,
@@ -60,7 +60,7 @@ const getAuthenticatedUser = async (req, res) => {
     }
     return user;
   } catch (err) {
-    if (err.name === "CastError") {
+    if (err.code === "22P02") {
       res.status(401).json({
         success: false,
         message: "Invalid or expired token",
@@ -79,13 +79,29 @@ const getAuthenticatedUser = async (req, res) => {
 exports.createTask = async (req, res) => {
   try {
     const { taskName, taskDescription, priority, assignTo } = req.body;
-    if (!taskName || !taskDescription || !priority || !assignTo) {
+    if (
+      typeof taskName !== "string" ||
+      typeof taskDescription !== "string" ||
+      typeof priority !== "string" ||
+      typeof assignTo !== "string" ||
+      !taskName.trim() ||
+      !taskDescription.trim() ||
+      !priority ||
+      !assignTo
+    ) {
       return res.status(400).json({
         success: false,
         message: "Please provide all the required fields",
       });
     }
-    const checkUser = await User.findOne({ _id: assignTo });
+    if (!["low", "medium", "high"].includes(priority)) {
+      return res.status(400).json({
+        success: false,
+        message: "Priority must be one of: low, medium, high",
+      });
+    }
+
+    const checkUser = await User.findById(assignTo);
     if (!checkUser) {
       return res.status(404).json({
         success: false,
@@ -101,7 +117,7 @@ exports.createTask = async (req, res) => {
     const createTask = await Task.create({
       title: taskName,
       description: taskDescription,
-      priority: priority,
+      priority,
       assignedTo: assignTo,
     });
     return res.status(200).json({
@@ -110,9 +126,22 @@ exports.createTask = async (req, res) => {
       data: createTask,
     });
   } catch (err) {
-    return res.status(404).json({
+    if (err.code === "22P02") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user id",
+      });
+    }
+    if (err.code === "23503") {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+    console.error("Task creation failed:", err);
+    return res.status(500).json({
       success: false,
-      message: err.message,
+      message: "Internal server error",
     });
   }
 };
@@ -123,9 +152,7 @@ exports.getTask = async (req, res) => {
   try {
     const taskFilter =
       user.role === "admin" ? {} : { assignedTo: user._id };
-    const tasks = await Task.find(taskFilter)
-      .sort({ _id: -1 })
-      .populate("assignedTo", "name email");
+    const tasks = await Task.findForUser(taskFilter);
     return res.status(200).json({
       success: true,
       data: tasks,
@@ -162,10 +189,7 @@ exports.getRecentTasks = async (req, res) => {
   if (status !== undefined) taskFilter.status = status;
 
   try {
-    const tasks = await Task.find(taskFilter)
-      .sort({ _id: -1 })
-      .limit(5)
-      .populate("assignedTo", "name email");
+    const tasks = await Task.findForUser({ ...taskFilter, limit: 5 });
     return res.status(200).json({
       success: true,
       data: tasks,
@@ -192,10 +216,15 @@ exports.deleteTask = async (req, res) => {
   }
 
   try {
-    console.log("Check function");
     const { id } = req.body;
+    if (typeof id !== "string" || !id.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a task id",
+      });
+    }
 
-    const deleteTask = await Task.findByIdAndDelete(id);
+    const deleteTask = await Task.deleteById(id);
     if (!deleteTask) {
       return res.status(404).json({
         success: false,
@@ -207,9 +236,16 @@ exports.deleteTask = async (req, res) => {
       message: "Task deleted successfully",
     });
   } catch (err) {
-    return res.status(404).json({
+    if (err.code === "22P02") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid task id",
+      });
+    }
+    console.error("Task deletion failed:", err);
+    return res.status(500).json({
       success: false,
-      message: err.message,
+      message: "Internal server error",
     });
   }
 };
@@ -221,24 +257,7 @@ exports.getAllTaskStats = async (req, res) => {
   try {
     const taskFilter =
       user.role === "admin" ? {} : { assignedTo: user._id };
-    const taskCounts = await Task.aggregate([
-      { $match: taskFilter },
-      { $group: { _id: "$status", count: { $sum: 1 } } },
-    ]);
-
-    const stats = {
-      totalTasks: 0,
-      totalPendingTasks: 0,
-      totalInProgressTasks: 0,
-      totalCompletedTasks: 0,
-    };
-
-    for (const { _id: status, count } of taskCounts) {
-      stats.totalTasks += count;
-      if (status === "pending") stats.totalPendingTasks = count;
-      if (status === "in-progress") stats.totalInProgressTasks = count;
-      if (status === "completed") stats.totalCompletedTasks = count;
-    }
+    const stats = await Task.getStats(taskFilter);
 
     return res.status(200).json({
       success: true,

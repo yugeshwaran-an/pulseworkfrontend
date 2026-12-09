@@ -44,7 +44,7 @@ exports.createUser = async (req, res) => {
       data: publicUser(user),
     });
   } catch (err) {
-    if (err.code === 11000) {
+    if (err.code === "23505") {
       return res.status(409).json({
         success: false,
         message: "An account with this email already exists",
@@ -81,8 +81,7 @@ exports.login = async (req, res) => {
       });
     }
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() })
-      .select("+password");
+    const user = await User.findByEmail(email, { includePassword: true });
     if (
       !user ||
       !user.status ||

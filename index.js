@@ -9,7 +9,23 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(
   cors({
-    origin: "*",
+    origin: (origin, callback) => {
+      const configuredOrigins = (
+        process.env.FRONTEND_URL ||
+        process.env.url ||
+        "http://localhost:5173"
+      )
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+
+      if (!origin || configuredOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(new Error(`Origin ${origin} is not allowed by CORS`));
+    },
   }),
 );
 app.use("/api/v1/auth", authRoutes);

@@ -1,6 +1,6 @@
-const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 const User = require("../models/user");
+const { getClient } = require("./supabaseClient");
 
 const createInitialAdmin = async () => {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
@@ -14,13 +14,13 @@ const createInitialAdmin = async () => {
     throw new Error("ADMIN_PASSWORD must be at least 12 characters");
   }
 
-  const existingAdmin = await User.findOne({ role: "admin" }).select("_id");
+  const existingAdmin = await User.findFirstAdmin();
   if (existingAdmin) {
     console.log("An admin account already exists; initial admin setup skipped");
     return;
   }
 
-  const existingUser = await User.findOne({ email }).select("_id");
+  const existingUser = await User.findByEmail(email);
   if (existingUser) {
     throw new Error("ADMIN_EMAIL is already used by a non-admin account");
   }
@@ -35,16 +35,14 @@ const createInitialAdmin = async () => {
 };
 
 exports.connect = async () => {
-  await mongoose.connect(
-    process.env.MONGODB_URI ||
-      "mongodb://127.0.0.1:27017/sri-eshwar-final-project",
-  );
-  console.log("Connection is successful");
-
-  try {
-    await createInitialAdmin();
-  } catch (error) {
-    await mongoose.disconnect();
-    throw error;
+  const { error } = await getClient()
+    .from("app_users")
+    .select("id")
+    .limit(1);
+  if (error) {
+    throw new Error(`Supabase connection failed: ${error.message}`);
   }
+
+  console.log("Supabase connection is successful");
+  await createInitialAdmin();
 };

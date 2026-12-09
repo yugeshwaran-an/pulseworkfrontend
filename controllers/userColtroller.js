@@ -32,9 +32,7 @@ const getAdminFromRequest = async (req, res) => {
       return null;
     }
 
-    const user = await User.findById(payload.id).select(
-      "name email role status",
-    );
+    const user = await User.findById(payload.id);
     if (!user || !user.status) {
       res.status(401).json({
         success: false,
@@ -52,6 +50,13 @@ const getAdminFromRequest = async (req, res) => {
     return user;
   } catch (err) {
     if (err.name === "JsonWebTokenError" || err.name === "TokenExpiredError") {
+      res.status(401).json({
+        success: false,
+        message: "Invalid or expired token",
+      });
+      return null;
+    }
+    if (err.code === "22P02") {
       res.status(401).json({
         success: false,
         message: "Invalid or expired token",
@@ -76,13 +81,13 @@ const publicUser = (user) => ({
 });
 
 const handleError = (res, err, operation) => {
-  if (err.name === "CastError") {
+  if (err.code === "22P02") {
     return res.status(400).json({
       success: false,
       message: "Invalid user id",
     });
   }
-  if (err.code === 11000) {
+  if (err.code === "23505") {
     return res.status(409).json({
       success: false,
       message: "An account with this email already exists",
@@ -173,7 +178,7 @@ exports.getAllUsers = async (req, res) => {
   if (!admin) return;
 
   try {
-    const users = await User.find().select("email name role status");
+    const users = await User.findAll();
     return res.status(200).json({
       success: true,
       data: users,
@@ -203,11 +208,7 @@ exports.blockUser = async (req, res) => {
       });
     }
 
-    const user = await User.findByIdAndUpdate(
-      id,
-      { status: false },
-      { new: true, runValidators: true },
-    ).select("email name role status");
+    const user = await User.setStatus(id, false);
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -243,7 +244,7 @@ exports.deleteUser = async (req, res) => {
       });
     }
 
-    const user = await User.findByIdAndDelete(id);
+    const user = await User.deleteById(id);
     if (!user) {
       return res.status(404).json({
         success: false,
